@@ -1,0 +1,48 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  apiKey    String   @unique // Stores SHA-256 hash of the API key
+  createdAt DateTime @default(now())
+  urls      Url[]
+}
+
+model Url {
+  id          String   @id @default(uuid())
+  originalUrl String
+  shortCode   String   @unique
+  customAlias String?  @unique
+  expiresAt   DateTime?
+  clickCount  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  clicks      Click[]
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Click {
+  id        String   @id @default(uuid())
+  urlId     String
+  url       Url      @relation(fields: [urlId], references: [id], onDelete: Cascade)
+  referrer  String?
+  country   String?
+  city      String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([urlId])
+  @@index([createdAt])
+}
