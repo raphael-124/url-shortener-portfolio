@@ -74,7 +74,7 @@ export const shortenUrl = async (req: Request, res: Response, next: NextFunction
     });
   } catch (error: unknown) {
     if (error instanceof z.ZodError) {
-      res.status(400).json({ success: false, error: error.errors });
+      res.status(400).json({ success: false, error: error.issues });
       return;
     }
     if ((error as { code?: string })?.code === "ALIAS_TAKEN") {

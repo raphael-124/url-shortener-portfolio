@@ -14,7 +14,7 @@ export const errorHandler = (
   if (err instanceof z.ZodError || error?.name === "ZodError") {
     res.status(400).json({
       success: false,
-      error: err instanceof z.ZodError ? err.errors : error?.message,
+      error: err instanceof z.ZodError ? err.issues : error?.message,
     });
     return;
   }
