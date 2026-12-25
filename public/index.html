@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>URL Shortener with Analytics — Demo</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --border:#334155; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:48px 20px; }
+    .wrap { width:100%; max-width:680px; }
+    h1 { font-size:28px; margin:0 0 8px; }
+    p.sub { color:var(--muted); margin:0 0 28px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:24px; margin-bottom:20px; }
+    label { display:block; font-size:13px; color:var(--muted); margin:0 0 6px; }
+    input { width:100%; padding:12px 14px; border-radius:8px; border:1px solid var(--border); background:#0b1220; color:var(--text); font-size:15px; margin-bottom:16px; }
+    input:focus { outline:2px solid var(--accent); border-color:transparent; }
+    button { background:var(--accent); color:#082f49; border:0; border-radius:8px; padding:12px 20px; font-size:15px; font-weight:600; cursor:pointer; }
+    button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); margin-left:8px; }
+    button:disabled { opacity:.6; cursor:wait; }
+    .result { margin-top:18px; padding:16px; border-radius:10px; background:#0b1220; border:1px solid var(--border); display:none; }
+    .result.show { display:block; }
+    .short-link { font-size:18px; color:var(--accent); word-break:break-all; text-decoration:none; font-weight:600; }
+    .msg { color:#fca5a5; font-size:14px; margin-top:8px; }
+    .stats { display:flex; gap:20px; margin-top:14px; flex-wrap:wrap; }
+    .stat { background:#111c31; padding:10px 16px; border-radius:8px; min-width:120px; }
+    .stat .num { font-size:22px; font-weight:700; }
+    .stat .lbl { font-size:12px; color:var(--muted); }
+    .links { margin-top:24px; font-size:14px; color:var(--muted); }
+    .links a { color:var(--accent); text-decoration:none; margin-right:16px; }
+    code { background:#0b1220; padding:2px 6px; border-radius:4px; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>URL Shortener with Analytics</h1>
+    <p class="sub">Paste a long URL, get a short link, and check click stats — in your browser.</p>
+
+    <div class="card">
+      <label for="apiKey">API key (optional — needed to view analytics &amp; manage links)</label>
+      <input id="apiKey" type="text" placeholder="Register via POST /api/auth/register to get a key" autocomplete="off" />
+
+      <label for="originalUrl">Long URL</label>
+      <input id="originalUrl" type="url" placeholder="https://example.com/some/very/long/path" />
+
+      <label for="customAlias">Custom alias (optional)</label>
+      <input id="customAlias" type="text" placeholder="my-link" />
+
+      <button id="shortenBtn">Shorten URL</button>
+      <div id="error" class="msg"></div>
+
+      <div id="result" class="result">
+        <div>Your short link:</div>
+        <a id="shortLink" class="short-link" href="#" target="_blank" rel="noopener"></a>
+        <div style="margin-top:14px;">
+          <button id="analyticsBtn" class="secondary">Check click analytics</button>
+        </div>
+        <div id="analytics" style="margin-top:14px;"></div>
+      </div>
+    </div>
+
+    <div class="links">
+      <a href="/docs">API Docs (Swagger)</a>
+      <a href="/openapi.json">OpenAPI JSON</a>
+      <a href="/ready">/ready</a>
+      <a href="/health">/health</a>
+    </div>
+    <p class="sub" style="margin-top:16px;font-size:13px;">
+      Register an API key: <code>POST /api/auth/register</code> with <code>{"email":"you@example.com"}</code>, then paste the returned <code>apiKey</code> above.
+    </p>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentCode = null;
+
+    function showError(msg) {
+      $("error").textContent = msg || "";
+    }
+
+    function headers() {
+      const h = { "Content-Type": "application/json" };
+      const key = $("apiKey").value.trim();
+      if (key) h["x-api-key"] = key;
+      return h;
+    }
+
+    $("shortenBtn").addEventListener("click", async () => {
+      showError("");
+      const originalUrl = $("originalUrl").value.trim();
+      const customAlias = $("customAlias").value.trim();
+      if (!originalUrl) return showError("Please enter a URL.");
+      $("shortenBtn").disabled = true;
+      try {
+        const body = { originalUrl };
+        if (customAlias) body.customAlias = customAlias;
+        const res = await fetch("/api/shorten", { method: "POST", headers: headers(), body: JSON.stringify(body) });
+        const json = await res.json();
+        if (!res.ok) {
+          const detail = Array.isArray(json.error) ? json.error.map(e => e.message || e.code).join(", ") : json.error;
+          throw new Error(detail || `Request failed (${res.status})`);
+        }
+        currentCode = json.data.shortCode;
+        $("shortLink").textContent = json.data.shortUrl;
+        $("shortLink").href = json.data.shortUrl;
+        $("result").classList.add("show");
+        $("analytics").innerHTML = "";
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        $("shortenBtn").disabled = false;
+      }
+    });
+
+    $("analyticsBtn").addEventListener("click", async () => {
+      showError("");
+      if (!currentCode) return;
+      if (!$("apiKey").value.trim()) {
+        $("analytics").innerHTML = '<span style="color:#fbbf24;font-size:14px;">Enter an API key above to view analytics (analytics are owner-only).</span>';
+        return;
+      }
+      $("analyticsBtn").disabled = true;
+      try {
+        const res = await fetch(`/api/analytics/${encodeURIComponent(currentCode)}`, { headers: headers() });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
+        const d = json.data;
+        $("analytics").innerHTML = `
+          <div class="stats">
+            <div class="stat"><div class="num">${d.totalClicks}</div><div class="lbl">Total clicks</div></div>
+            <div class="stat"><div class="num">${(d.topCountries || []).length}</div><div class="lbl">Countries</div></div>
+            <div class="stat"><div class="num">${(d.topReferrers || []).length}</div><div class="lbl">Referrers</div></div>
+          </div>
+          <p style="color:var(--muted);font-size:13px;margin-top:12px;">Click the short link a few times, then press "Check click analytics" again to see the count rise.</p>
+        `;
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        $("analyticsBtn").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

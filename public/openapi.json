@@ -1,0 +1,255 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "URL Shortener with Analytics API",
+    "version": "1.0.0",
+    "description": "A production-ready URL shortener with click analytics, API key auth, Redis caching, and rate limiting. Interactive demo: [Landing page](/)."
+  },
+  "servers": [
+    { "url": "http://localhost:3000", "description": "Local development" },
+    { "url": "https://url-shortener-0ecw.onrender.com", "description": "Live deployment (Render)" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key",
+        "description": "API key returned once by POST /api/auth/register"
+      }
+    },
+    "schemas": {
+      "ShortenRequest": {
+        "type": "object",
+        "required": ["originalUrl"],
+        "properties": {
+          "originalUrl": { "type": "string", "format": "uri", "example": "https://example.com" },
+          "customAlias": { "type": "string", "minLength": 3, "maxLength": 32, "example": "my-link" },
+          "expiresAt": { "type": "string", "format": "date-time", "description": "Future ISO 8601 datetime with offset" }
+        }
+      },
+      "UrlData": {
+        "type": "object",
+        "properties": {
+          "shortUrl": { "type": "string", "example": "http://localhost:3000/abc1234" },
+          "shortCode": { "type": "string", "example": "abc1234" },
+          "originalUrl": { "type": "string", "example": "https://example.com" },
+          "expiresAt": { "type": "string", "format": "date-time", "nullable": true, "example": null },
+          "createdAt": { "type": "string", "format": "date-time", "example": "2026-12-24T12:00:00.000Z" }
+        }
+      },
+      "SuccessResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "example": true },
+          "data": { "type": "object" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "example": false },
+          "error": { "description": "Error message or Zod validation issues", "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "object" } }] }
+        }
+      },
+      "AnalyticsData": {
+        "type": "object",
+        "properties": {
+          "shortCode": { "type": "string" },
+          "originalUrl": { "type": "string" },
+          "totalClicks": { "type": "integer", "example": 42 },
+          "clicksByDay": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": { "type": "string", "example": "2026-12-24" },
+                "count": { "type": "integer", "example": 5 }
+              }
+            }
+          },
+          "topReferrers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "referrer": { "type": "string" }, "count": { "type": "integer" } }
+            }
+          },
+          "topCountries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "country": { "type": "string" }, "count": { "type": "integer" } }
+            }
+          },
+          "recentClicks": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness check",
+        "tags": ["Operations"],
+        "responses": {
+          "200": {
+            "description": "Service is up",
+            "content": { "application/json": { "example": { "status": "ok", "service": "url-shortener" } } }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "summary": "Readiness check (PostgreSQL + Redis)",
+        "tags": ["Operations"],
+        "responses": {
+          "200": {
+            "description": "Database and Redis reachable",
+            "content": { "application/json": { "example": { "status": "ready", "checks": { "database": "ok", "redis": "ok" } } } }
+          },
+          "503": {
+            "description": "A dependency is unavailable",
+            "content": { "application/json": { "example": { "status": "degraded", "checks": { "database": "ok", "redis": "error" } } } }
+          }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "summary": "Register and receive an API key",
+        "description": "The raw API key is returned once; only its SHA-256 hash is stored.",
+        "tags": ["Auth"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "required": ["email"], "properties": { "email": { "type": "string", "format": "email", "example": "you@example.com" } } },
+              "example": { "email": "you@example.com" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Registered",
+            "content": { "application/json": { "example": { "success": true, "data": { "id": "clx...", "email": "you@example.com", "apiKey": "your-api-key", "createdAt": "2026-12-24T12:00:00.000Z" } } } }
+          },
+          "400": { "description": "Invalid email", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Email already registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/shorten": {
+      "post": {
+        "summary": "Create a short URL",
+        "description": "Authentication is optional. Anonymous callers have a stricter rate limit; passing x-api-key attaches the link to your account so you can manage it and view analytics.",
+        "tags": ["URLs"],
+        "security": [{ "ApiKeyAuth": [] }, {}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ShortenRequest" },
+              "examples": {
+                "simple": { "value": { "originalUrl": "https://example.com" } },
+                "customAlias": { "value": { "originalUrl": "https://example.com", "customAlias": "my-link", "expiresAt": "2027-01-01T00:00:00+00:00" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Short URL created",
+            "content": { "application/json": { "example": { "success": true, "data": { "shortUrl": "http://localhost:3000/abc1234", "shortCode": "abc1234", "originalUrl": "https://example.com", "expiresAt": null, "createdAt": "2026-12-24T12:00:00.000Z" } } } }
+          },
+          "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Custom alias already taken", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/{shortCode}": {
+      "get": {
+        "summary": "Redirect to the original URL",
+        "description": "Records a click (with referrer, geo, and hashed IP) before redirecting.",
+        "tags": ["URLs"],
+        "parameters": [{ "name": "shortCode", "in": "path", "required": true, "schema": { "type": "string", "example": "abc1234" } }],
+        "responses": {
+          "301": { "description": "Permanent redirect (or 302 for custom/expiring links)", "headers": { "Location": { "schema": { "type": "string", "example": "https://example.com" } } } },
+          "404": { "description": "Short URL not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "410": { "description": "Short URL has expired", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/urls": {
+      "get": {
+        "summary": "List your short URLs",
+        "tags": ["URLs"],
+        "security": [{ "ApiKeyAuth": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } }
+        ],
+        "responses": {
+          "200": { "description": "Paginated list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "401": { "description": "API key required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/api/urls/{shortCode}": {
+      "patch": {
+        "summary": "Update a short URL",
+        "tags": ["URLs"],
+        "security": [{ "ApiKeyAuth": [] }],
+        "parameters": [{ "name": "shortCode", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "originalUrl": { "type": "string", "format": "uri" },
+                  "expiresAt": { "type": "string", "format": "date-time", "nullable": true }
+                }
+              },
+              "example": { "originalUrl": "https://new-example.com" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "401": { "description": "API key required" },
+          "404": { "description": "Short URL not found" }
+        }
+      },
+      "delete": {
+        "summary": "Delete a short URL",
+        "tags": ["URLs"],
+        "security": [{ "ApiKeyAuth": [] }],
+        "parameters": [{ "name": "shortCode", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "example": { "success": true, "data": { "deleted": true, "shortCode": "abc1234" } } } } },
+          "401": { "description": "API key required" },
+          "404": { "description": "Short URL not found" }
+        }
+      }
+    },
+    "/api/analytics/{shortCode}": {
+      "get": {
+        "summary": "Get click analytics for one of your short URLs",
+        "tags": ["Analytics"],
+        "security": [{ "ApiKeyAuth": [] }],
+        "parameters": [{ "name": "shortCode", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "Analytics summary",
+            "content": { "application/json": { "example": { "success": true, "data": { "shortCode": "abc1234", "originalUrl": "https://example.com", "totalClicks": 12, "clicksByDay": [{ "date": "2026-12-24", "count": 12 }], "topReferrers": [], "topCountries": [], "recentClicks": [] } } } }
+          },
+          "401": { "description": "API key required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Short URL not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    }
+  }
+}

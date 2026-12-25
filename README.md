@@ -2,7 +2,7 @@
 
 A production-ready URL shortener service with click analytics, custom aliases, expiration, Redis caching, and rate limiting. Built with Node.js, TypeScript, Express, PostgreSQL, Prisma, and Redis.
 
-**Live API:** https://url-shortener-0ecw.onrender.com  ·  **Health:** https://url-shortener-0ecw.onrender.com/ready
+**Live API:** https://url-shortener-0ecw.onrender.com  ·  **Demo UI:** https://url-shortener-0ecw.onrender.com/  ·  **API Docs:** https://url-shortener-0ecw.onrender.com/docs  ·  **Health:** https://url-shortener-0ecw.onrender.com/ready
 
 ![URL Shortener showcase](docs-showcase.jpg)
 
