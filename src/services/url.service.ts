@@ -14,7 +14,11 @@ const SHORT_CODE_LENGTH =
   Number.isFinite(parsedLength) && parsedLength >= 4 && parsedLength <= 32
     ? parsedLength
     : 7;
-const BASE_URL = (process.env.BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
+const BASE_URL = (
+  process.env.BASE_URL ||
+  process.env.RENDER_EXTERNAL_URL ||
+  "http://localhost:3000"
+).replace(/\/+$/, "");
 
 export interface CreateUrlInput {
   originalUrl: string;
